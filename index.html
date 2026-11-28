@@ -840,7 +840,7 @@ window.cloudLoad=async()=>{
     <div class="fr"><label>Last Name</label><input id="s-ln" type="text"></div>
     <div class="fr"><label>Nickname</label><input id="s-nn" type="text"></div>
     <div class="fr"><label>Staff ID</label><input id="s-eid" type="text" placeholder="auto if blank"></div>
-    <div class="fr"><label>Phone Number</label><input id="s-phone" type="tel" placeholder="e.g. 0812345678"></div>
+    <div class="fr"><label>Phone Number</label><input id="s-phone" type="tel" placeholder="e.g. 0812345678"><div id="s-line-row" style="display:none;align-items:center;gap:8px;margin-top:6px;font-size:12px"></div></div>
     <div class="fr"><label>Department</label><input id="s-dept" list="dl-dept" type="text" placeholder="Type or select..."><datalist id="dl-dept"></datalist></div>
     <div class="fr"><label>Position</label><input id="s-pos" type="text"></div>
     <div class="fr"><label>Start Date</label><input id="s-sd" type="date"></div>
@@ -1605,6 +1605,35 @@ function syncSt(){
   box.innerHTML=h?'<div style="font-weight:700;margin-bottom:3px">ประวัติ Inactive'+(total?' — รวม '+total+' วัน':'')+'</div>'+h:'';
 }
 ['s-st','s-rd','s-iaf','s-back'].forEach(id=>q(id).addEventListener('change',syncSt));
+// ── LINE link: lineUserId is written by the LINE server on registration; admin can only unlink ──
+function rLineRow(){
+  const el=q('s-line-row'),s=_eSid&&S.find(x=>x.id===_eSid);
+  if(!s||!s.lineUserId){el.style.display='none';el.innerHTML='';return;}
+  el.style.display='flex';
+  el.innerHTML='<span style="color:#16a34a;font-weight:600">🟢 เชื่อม LINE แล้ว</span><button type="button" class="btn bo bsm" onclick="unlinkLine()">ยกเลิกการเชื่อม LINE</button>';
+}
+async function unlinkLine(){
+  const s=_eSid&&S.find(x=>x.id===_eSid);if(!s||!s.lineUserId)return;
+  const canRelink=s.st==='Active'&&s.emptype!=='parttime'&&(s.phone||'').replace(/\D/g,'').length>=4;
+  if(!confirm('ยกเลิกการเชื่อม LINE ของ '+s.nn+' '+s.fn+'?\n\nพนักงานจะไม่ได้รับสลิปและแจ้งเตือนทาง LINE จนกว่าจะลงทะเบียนใหม่'))return;
+  if(!window._fbReady||!window.fbGetStrict){alert('ยังไม่ได้เชื่อมต่อ cloud กรุณารีโหลดหน้าแล้วลองใหม่');return;}
+  try{
+    // Edit the cloud copy (not this page's), so only this person's LINE link changes
+    const cur=await window.fbGetStrict('config','staff');
+    const arr=cur&&cur.data?JSON.parse(cur.data):[];
+    const c=arr.find(x=>x.id===s.id);
+    if(!c){alert('ไม่พบพนักงานคนนี้บน cloud');return;}
+    delete c.lineUserId;
+    if(!await window.fbSet('config','staff',{data:JSON.stringify(arr),updatedAt:Date.now()})){alert('บันทึกไม่สำเร็จ กรุณาลองใหม่');return;}
+    delete s.lineUserId;localStorage.setItem(SK,JSON.stringify(S));
+    const user=q('user-email')?q('user-email').textContent:'admin';
+    saveHistory(s.id,[{field:'LINE',from:'เชื่อมแล้ว',to:'ยกเลิกการเชื่อม'}],user);
+    rLineRow();rStaff();
+    alert('ยกเลิกการเชื่อม LINE แล้ว ✓\n\n'+(canRelink
+      ?'ให้พนักงานลงทะเบียนใหม่จาก LINE ใหม่:\n• เปิด LIFF แล้วเลือกชื่อตัวเอง กรอกเบอร์ 4 ตัวท้าย หรือ\n• พิมพ์ในแชท bot: register '+s.id
+      :'⚠️ พนักงานคนนี้ลงทะเบียนผ่าน LIFF ไม่ได้ (ต้องเป็น Active, ไม่ใช่ Part-time และมีเบอร์โทร) ให้พิมพ์ในแชท bot: register '+s.id));
+  }catch(e){alert('ยกเลิกไม่สำเร็จ: '+e.message);}
+}
 
 /* ══════════════════ STAFF ADD/EDIT FORM ══════════════════ */
 function openAdd(){
@@ -1623,7 +1652,7 @@ function openAdd(){
   q('s-lv-business')&&(q('s-lv-business').value='3');
   q('s-lv-custom-rows')&&(q('s-lv-custom-rows').innerHTML='');
   q('s-leave-section')&&(q('s-leave-section').style.display='none');
-  ['s-rd','s-iaf','s-back'].forEach(id=>q(id).value='');syncSt();
+  ['s-rd','s-iaf','s-back'].forEach(id=>q(id).value='');syncSt();rLineRow();
   popDeptDl();popBrDl();syncS();openM('sm');
 }
 function openEdit(id){
@@ -1660,7 +1689,7 @@ try{
   q('s-lv-custom-rows')&&(q('s-lv-custom-rows').innerHTML='');
   (lv.custom||[]).forEach(c=>addCustomLeaveRow(c));
   q('s-leave-section')&&(q('s-leave-section').style.display=ctHasLeave(s.ct)?'block':'none');
-  q('s-rd').value=s.resignDate||'';q('s-iaf').value=s.inactiveFrom||'';q('s-back').value='';syncSt();
+  q('s-rd').value=s.resignDate||'';q('s-iaf').value=s.inactiveFrom||'';q('s-back').value='';syncSt();rLineRow();
   popDeptDl();popBrDl();syncS();openM('sm');
 }catch(err){console.error('openEdit error:',err);alert('Edit error: '+err.message);}
 }
