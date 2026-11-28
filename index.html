@@ -186,7 +186,18 @@ window.cloudSave=async(key,data)=>{
   // logos and sigstamp have base64 images — store separately to avoid 1MB limit
   if(col==='logos'||col==='sigstamp'){
     await window.fbSet('config',col,typeof data==='string'?JSON.parse(data):{...JSON.parse(data)});
-  } else if(col==='staff'||col==='anytime'||col==='advance'||col==='branches'||col==='leaves'){
+  } else if(col==='staff'){
+    // config/staff is shared with the LINE server, which writes lineUserId on registration.
+    // Re-read before saving and keep the cloud's lineUserId, so a stale page or form can't unlink anyone.
+    const arr=typeof data==='string'?JSON.parse(data):data;
+    try{
+      const cur=await window.fbGetStrict('config','staff');
+      const ids={};(cur&&cur.data?JSON.parse(cur.data):[]).forEach(x=>{if(x&&x.lineUserId)ids[x.id]=x.lineUserId;});
+      let changed=false;arr.forEach(x=>{if(ids[x.id]&&x.lineUserId!==ids[x.id]){x.lineUserId=ids[x.id];changed=true;}});
+      if(changed&&window.applyCloudLineIds)window.applyCloudLineIds(ids);
+    }catch(e){console.warn('staff pre-save read failed — saving local copy',e);}
+    await window.fbSet('config','staff',{data:JSON.stringify(arr),updatedAt:Date.now()});
+  } else if(col==='anytime'||col==='advance'||col==='branches'||col==='leaves'){
     const arr=typeof data==='string'?JSON.parse(data):data;
     await window.fbSet('config',col,{data:JSON.stringify(arr),updatedAt:Date.now()});
   } else if(col==='payroll'){
@@ -1066,9 +1077,13 @@ function ld(){
   if(!B.length)seedB();if(!S.length)seedS();
   // Migration: ensure all staff have required fields
   S=S.map(s=>({st:'Active',emptype:'fulltime',wht:3,items:[],...s}));
-  svS();
+  // Local only: startup must never push this device's cached copy over the cloud before cloudLoad
+  localStorage.setItem(SK,JSON.stringify(S));
 }
-const sv=(k,v)=>{const s=JSON.stringify(v);localStorage.setItem(k,s);if(window.cloudSave)window.cloudSave(k,s);else window.addEventListener('fbready',()=>window.cloudSave(k,s),{once:true});};
+// Before Firebase is ready, saves stay local — cloudLoad replaces them with cloud data anyway
+const sv=(k,v)=>{const s=JSON.stringify(v);localStorage.setItem(k,s);if(window.cloudSave)window.cloudSave(k,s);};
+// Merge LINE links read from the cloud into the in-memory staff list (see cloudSave 'staff')
+function applyCloudLineIds(ids){S.forEach(s=>{if(ids[s.id])s.lineUserId=ids[s.id];});localStorage.setItem(SK,JSON.stringify(S));if(q('pg-staff')&&q('pg-staff').classList.contains('active'))rStaff();}
 const svS=()=>sv(SK,S),svC=()=>sv(CK,C),svA=()=>sv(AK,A),svAP=()=>sv(APK,AP),svB=()=>sv(BK,B),svL=()=>sv(LK,LOGOS),svSS=()=>sv(SSK,SIGSTAMP),svLV=()=>sv(LVRK,LVR);
 // Payroll saves are debounced: localStorage immediately, cloud after typing
 // pauses (1.2s) — one guarded write instead of a race on every keystroke.
@@ -1079,7 +1094,6 @@ const svP=()=>{
   _svPTimer=setTimeout(()=>{
     const s=JSON.stringify(P);
     if(window.cloudSave)window.cloudSave(PK,s);
-    else window.addEventListener('fbready',()=>window.cloudSave(PK,s),{once:true});
   },1200);
 };
 // Publish meta helpers — PUB is server-owned; the web app only reads it
@@ -1838,7 +1852,7 @@ function saveStaff(){
         const user=document.getElementById('user-email')?document.getElementById('user-email').textContent:'admin';
         saveHistory(ns.id,changes,user);
       }
-      S[i]=ns;
+      S[i]={...S[i],...ns}; // keep fields the form doesn't show (e.g. lineUserId, owned by the LINE server)
     }else S.push(ns);
   }else S.push(ns);
   svS();closeM('sm');rStaff();rDeptF();

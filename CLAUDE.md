@@ -51,6 +51,12 @@ Database: Firebase Firestore (collection `config`)
 - ข้อมูลเก่าที่ `payroll[key]._meta` ยังมี fallback อ่านได้
 - Server endpoints: `GET /api/salary/:staffId/:year/:month`, `POST /api/publish-salary`, `POST /api/unpublish-salary`, `POST /api/confirm-salary`, cron ทุก 10 นาที (Asia/Bangkok) เตือนที่ 2 ชม. และ auto-confirm ที่ 5 ชม.
 
+### Staff (`config/staff`) — ⚠️ สองฝั่งเขียน
+- server เขียนทั้งเอกสารตอนพนักงานลงทะเบียน LINE (`lineUserId`) web app ก็เขียนทั้งเอกสาร
+- กันไว้แล้ว: `cloudSave('staff')` อ่าน cloud ก่อนเซฟ แล้วใช้ `lineUserId` จาก cloud เสมอ (server เป็นเจ้าของฟิลด์นี้) และ `saveStaff` merge กับ object เดิม
+- ทางแก้ระยะยาว: ย้าย `lineUserId` ไปเอกสารแยกที่ server เขียนฝั่งเดียว
+- ตอนเปิดหน้า (`ld()`) ห้ามเซฟขึ้น cloud ก่อน `cloudLoad` เด็ดขาด เซฟเฉพาะ localStorage
+
 ### แบ่งต้นทุนสำนักงานใหญ่ (Dashboard)
 - สาขาที่ติ๊ก `backoffice` ใน `config/branches` (พร้อม `allocMode: 'equal'|'custom'`, `allocPct{brId: %}`) จะถูกแบ่งยอด net ให้สาขาปฏิบัติการ (สาขาที่มีพนักงานในงวดนั้น) ด้วย `calcBranchAlloc()` ใต้ banner DASHBOARD
 - `config/alloc_hist` (**web app เขียนฝั่งเดียว** ผ่าน `freezeAllocDue()` เท่านั้น): `{ "2026_10": { frozenAt, staffBranch{sid: brId}, alloc: { frozenAt, settings[], opIds[] } | null } }` แช่ไว้เมื่องวดเลยวันที่ 2 ของเดือนถัดไป และ**ไม่เขียนทับของเดิม** งวดที่ยังเปิดใช้การตั้งค่าปัจจุบัน
