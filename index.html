@@ -867,10 +867,16 @@ window.cloudLoad=async()=>{
         <option value="permanent_wht">Permanent (WHT) — WHT only, with leave</option>
         <option value="contract">Annual Contract — WHT 3% only</option>
         <option value="freelance">Freelance — WHT 3% only</option>
+        <option value="no_tax">Foreign worker — ไม่หักภาษี / WHT / SSO (มีสิทธิ์ลา)</option>
       </select>
     </div>
-    <div class="fr"><label>Status</label><select id="s-st"><option>Active</option><option>InActive</option><option>Resigned</option></select></div>
+    <div class="fr"><label>Status</label><select id="s-st"><option>Active</option><option>InActive</option><option>Resigned</option></select>
+      <div id="s-rd-row" style="display:none;margin-top:6px"><label>วันที่ลาออก (วันทำงานวันสุดท้าย)</label><input id="s-rd" type="date"></div>
+      <div id="s-iaf-row" style="display:none;margin-top:6px"><label>Inactive ตั้งแต่วันที่</label><input id="s-iaf" type="date"></div>
+      <div id="s-back-row" style="display:none;margin-top:6px"><label>กลับมาทำงานวันที่</label><input id="s-back" type="date"></div>
+    </div>
   </div>
+  <div id="s-ia-hist" style="display:none;font-size:12px;border-radius:8px;padding:8px 11px;margin-bottom:10px;background:#f8fafc;border:1px solid #e5e7eb"></div>
   <div id="s-ct-note" style="font-size:12px;border-radius:8px;padding:8px 11px;margin-bottom:10px;border:1px solid"></div>
   <div id="s-sso-start-row" style="display:none;margin-bottom:10px;background:#fefce8;border:1px solid #fcd34d;border-radius:8px;padding:10px 12px">
     <div style="font-size:11px;font-weight:700;color:#92400e;margin-bottom:6px">ภงด.1 เริ่มต้น (กลางปี) — เว้นว่างถ้าเริ่มต้นปี</div>
@@ -1138,7 +1144,7 @@ function calcM(s,e,key){
       }
     });
   }
-  const isPerm=ct==='permanent',whtR=(parseFloat(C.wht)||3)/100,iWhtR=(parseFloat(s.wht)||3)/100;
+  const isPerm=ct==='permanent',noTax=ct==='no_tax',whtR=(parseFloat(C.wht)||3)/100,iWhtR=(parseFloat(s.wht)||3)/100;
   let bG=0,bLabel='';
   if(emptype==='fulltime'){bG=parseFloat(base)||0;bLabel='Base '+fmt(bG)+'฿';}
   else if(emptype==='fullparttime'){
@@ -1178,7 +1184,7 @@ function calcM(s,e,key){
     if(item.isDiligence&&!(e.diligence&&e.diligence[item.id]))return;
     const gross=evalItem(item,rev,mkt,e);
     const isK=item.name==='ค่ามือ';
-    if(item.isWHT){const wht=gross*iWhtR;rows.push({name:item.name,type:item.type,net:gross-wht,isWHT:true,isDiligence:!!item.isDiligence});gI+=gross-wht;if(isK)kT+=gross-wht;}
+    if(item.isWHT&&!noTax){const wht=gross*iWhtR;rows.push({name:item.name,type:item.type,net:gross-wht,isWHT:true,isDiligence:!!item.isDiligence});gI+=gross-wht;if(isK)kT+=gross-wht;}
     else{rows.push({name:item.name,type:item.type,net:gross,isWHT:false,isDiligence:!!item.isDiligence});gI+=gross;if(isK)kT+=gross;}
   });
   const gross=effBase+(gI-dLitems)+otA+bon;
@@ -1216,8 +1222,8 @@ function calcM(s,e,key){
     }
     return{bG,bLabel,otA,otH,bon,gI,rows,sso,mT,aT,R,dL,dO,adv,advRemaining,advIsInst,gross,net:gross-sso-mT-dO-adv,isPerm,whtD:0,rev,kT,dailyRate,hourlyRate,leaveDays,leaveHrs,effBase,dLbase,dLitems};
   }else{
-    const whtD=gross*whtR;
-    return{bG,bLabel,otA,otH,bon,gI,rows,sso:0,mT:0,aT:0,dL,dO,adv,advRemaining,advIsInst,gross,net:gross-whtD-dO-adv,isPerm,whtD,rev,kT,dailyRate,hourlyRate,leaveDays,leaveHrs,effBase,dLbase,dLitems};
+    const whtD=noTax?0:gross*whtR;
+    return{bG,bLabel,otA,otH,bon,gI,rows,sso:0,mT:0,aT:0,dL,dO,adv,advRemaining,advIsInst,gross,net:gross-whtD-dO-adv,isPerm,noTax,whtD,rev,kT,dailyRate,hourlyRate,leaveDays,leaveHrs,effBase,dLbase,dLitems};
   }
 }
 
@@ -1232,6 +1238,23 @@ function avfg(d){return({Marketing:'#1e40af',Operation:'#9d174d',CEO:'#3730a3',C
 function tenure(sd){if(!sd)return'-';const s=new Date(sd),n=new Date();let y=n.getFullYear()-s.getFullYear(),mo=n.getMonth()-s.getMonth(),d=n.getDate()-s.getDate();if(d<0){mo--;d+=30}if(mo<0){y--;mo+=12}return y+'y '+mo+'m'}
 function thDate(ds){return ds?new Date(ds).toLocaleDateString('th-TH',{year:'numeric',month:'long',day:'numeric'}):'-'}
 function mkKey(m,y){return y+'_'+m}
+// Staff on the payroll page for a period: Active, plus staff whose resign date is on/after
+// the period's first day, so the final month can still be paid after the status changes
+function payStaff(key){
+  const[y,m]=key.split('_').map(Number);const start=y+'-'+String(m).padStart(2,'0')+'-01';
+  return S.filter(s=>s.emptype!=='parttime'&&(s.st==='Active'||(s.st==='Resigned'&&s.resignDate&&s.resignDate>=start)));
+}
+// Length of a date span (YYYY-MM-DD, end exclusive) as "75 วัน (2 เดือน 14 วัน)"
+function fmtSpan(from,to){
+  const f=new Date(from+'T00:00:00'),t=new Date(to+'T00:00:00');
+  const days=Math.round((t-f)/86400000);
+  let mo=(t.getFullYear()-f.getFullYear())*12+t.getMonth()-f.getMonth();if(t.getDate()<f.getDate())mo--;
+  const r=new Date(f.getFullYear(),f.getMonth()+mo,1);r.setDate(Math.min(f.getDate(),new Date(r.getFullYear(),r.getMonth()+1,0).getDate()));
+  const rd=Math.round((t-r)/86400000);
+  return days+' วัน'+(mo>0?' ('+mo+' เดือน'+(rd?' '+rd+' วัน':'')+')':'');
+}
+// Contract types with leave entitlement (no_tax = foreign worker paid without any deduction)
+function ctHasLeave(ct){return ct==='permanent'||ct==='permanent_wht'||ct==='no_tax';}
 function getDept(deptName){return (C.depts||[]).find(d=>(typeof d==='object'?d.name:d)===deptName)||{name:deptName,days:26,hrs:9};}
 function deptName(d){return typeof d==='object'?d.name:d;}
 function brN(id){const b=B.find(x=>x.id===id);return b?b.name:id||'-'}
@@ -1300,11 +1323,11 @@ function calcBranchAlloc(brTotals,settings,opIds){
 function isPeriodPast(key){const[y,m]=key.split('_').map(Number);return new Date()>=new Date(y,m,2);}
 function allocSettingsNow(){return B.filter(b=>b.backoffice).map(b=>({id:b.id,name:b.name,mode:b.allocMode==='custom'?'custom':'equal',pct:{...(b.allocPct||{})}}));}
 // Staff in the branch summary: past periods = everyone with an entry (even if resigned since);
-// open periods = Active staff plus anyone else with an entry. Part-time is paid separately.
+// open periods = the payroll page's staff (Active + resigned in/after this period) plus anyone else with an entry. Part-time is paid separately.
 function periodStaff(key){
   const ids=new Set(Object.keys(P[key]||{}).filter(k=>k[0]!=='_'));
-  const past=isPeriodPast(key);
-  return S.filter(s=>s.emptype!=='parttime'&&(ids.has(s.id)||(!past&&s.st==='Active')));
+  if(!isPeriodPast(key))payStaff(key).forEach(s=>ids.add(s.id));
+  return S.filter(s=>s.emptype!=='parttime'&&ids.has(s.id));
 }
 // Branch of a staff member in a period: frozen map for locked periods, else current profile
 function periodBranchOf(key){const rec=window.ALH&&window.ALH[key];const sb=rec&&rec.staffBranch||{};return s=>sb[s.id]!==undefined?sb[s.id]:s.br;}
@@ -1497,7 +1520,7 @@ function rStaff(){
     const isHidden=s.st!=='Active';
     const pills=(s.items||[]).slice(0,2).map(i=>'<span style="background:#f3f4f6;color:#6b7280;border-radius:20px;padding:1px 7px;font-size:10px;margin:1px;display:inline-block">'+i.name+'</span>').join('');
     const ri=s.emptype==='fulltime'?(s.base?fmt(s.base)+' ฿/mo':'—'):s.emptype==='fullparttime'?(s.fptmethod==='daily'?fmt(s.fptdayrate)+' ฿/day':fmt(s.hrrate)+' ฿/hr'):s.pttype==='doctor'?fmt(s.hrrate)+' ฿/hr+DF':fmt(s.dayrate)+' ฿/day';
-    const tx=s.ct==='permanent'?'<span class="badge bperm">ภงด.1</span>':s.ct==='permanent_wht'?'<span class="badge" style="background:#dcfce7;color:#166534">WHT+Leave</span>':'<span class="badge bcont">WHT</span>';
+    const tx=s.ct==='permanent'?'<span class="badge bperm">ภงด.1</span>':s.ct==='permanent_wht'?'<span class="badge" style="background:#dcfce7;color:#166534">WHT+Leave</span>':s.ct==='no_tax'?'<span class="badge" style="background:#f3e8ff;color:#6b21a8">ไม่หักภาษี</span>':'<span class="badge bcont">WHT</span>';
     const stBadge=s.st==='Active'?'<span class="badge ba">Active</span>':s.st==='Resigned'?'<span class="badge" style="background:#fee2e2;color:#991b1b">Resigned</span>':'<span class="badge bi">InActive</span>';
     const lineBadge=s.lineUserId?'<span title="LINE Connected" style="display:inline-flex;align-items:center;gap:3px;background:#dcfce7;color:#16a34a;border-radius:20px;padding:2px 7px;font-size:10px;font-weight:700;margin-left:4px"><i class="ti ti-brand-line" style="font-size:11px"></i>LINE</span>':'<span title="LINE Not connected" style="display:inline-flex;align-items:center;gap:3px;background:#f3f4f6;color:#9ca3af;border-radius:20px;padding:2px 7px;font-size:10px;font-weight:600;margin-left:4px"><i class="ti ti-brand-line" style="font-size:11px"></i>—</span>';
     const tr=document.createElement('tr');
@@ -1528,9 +1551,10 @@ function syncS(){
   const n=q('s-ct-note');
   if(ct==='permanent'){n.style.cssText='background:#eff6ff;color:#1e40af;border-color:#bfdbfe';n.textContent='ภงด.1: SSO from base × 5% + progressive income tax';}
   else if(ct==='permanent_wht'){n.style.cssText='background:#f0fdf4;color:#166534;border-color:#bbf7d0';n.textContent='Permanent (WHT): WHT '+(C.wht||3)+'%. No SSO. No income tax. Has leave entitlement.';}
-  // Show leave section for permanent and permanent_wht
+  else if(ct==='no_tax'){n.style.cssText='background:#faf5ff;color:#6b21a8;border-color:#e9d5ff';n.textContent='Foreign worker: ไม่หักภาษี ไม่หัก WHT (รวม item ที่ตั้ง WHT ไว้) ไม่หัก SSO · มีสิทธิ์ลา';}
+  // Show leave section for contract types with leave entitlement
   const sf=q('s-leave-section');
-  if(sf)sf.style.display=(ct==='permanent'||ct==='permanent_wht')?'block':'none';
+  if(sf)sf.style.display=ctHasLeave(ct)?'block':'none';
   // SSO start row only for permanent (ภงด.1)
   const sr=q('s-sso-start-row');
   if(sr)sr.style.display=ct==='permanent'?'block':'none';
@@ -1543,6 +1567,30 @@ function syncS(){
   else{n.style.cssText='background:#fffbeb;color:#78350f;border-color:#fcd34d';n.textContent='Non-ภงด.1: WHT '+(C.wht||3)+'%. No SSO. No income tax.';}
 }
 ['s-emptype','s-fptmethod','s-pttype','s-ct'].forEach(id=>q(id).addEventListener('change',syncS));
+// ── Status dates: Resigned → resign date, InActive → start date, InActive→Active → return date + history ──
+function localDate(){const d=new Date();return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0');}
+function syncSt(){
+  const prev=_eSid?S.find(x=>x.id===_eSid):null,st=qv('s-st');
+  const wasIA=!!(prev&&prev.st==='InActive');
+  q('s-rd-row').style.display=st==='Resigned'?'block':'none';
+  q('s-iaf-row').style.display=st==='InActive'?'block':'none';
+  q('s-back-row').style.display=wasIA&&st==='Active'?'block':'none';
+  if(st==='InActive'&&!q('s-iaf').value)q('s-iaf').value=localDate();
+  if(wasIA&&st==='Active'&&!q('s-back').value)q('s-back').value=localDate();
+  const log=(prev&&prev.statusLog||[]).filter(x=>x.type==='inactive');
+  let h=log.map(x=>'<div>• '+fmtThDate(x.from+'T00:00:00')+' – '+fmtThDate(x.to+'T00:00:00')+' = <b>'+fmtSpan(x.from,x.to)+'</b></div>').join('');
+  let total=log.reduce((a,x)=>a+(x.days||0),0);
+  if(wasIA){
+    if(prev.inactiveFrom){const end=st==='Active'&&q('s-back').value?q('s-back').value:st==='Resigned'&&q('s-rd').value?q('s-rd').value:localDate();
+      if(end>=prev.inactiveFrom){h+='<div>• '+fmtThDate(prev.inactiveFrom+'T00:00:00')+' – '+(end===localDate()&&st==='InActive'?'ปัจจุบัน':fmtThDate(end+'T00:00:00'))+' = <b>'+fmtSpan(prev.inactiveFrom,end)+'</b>'+(st==='InActive'?' (ยัง Inactive อยู่)':'')+'</div>';total+=Math.round((new Date(end+'T00:00:00')-new Date(prev.inactiveFrom+'T00:00:00'))/86400000);}}
+    else h+='<div style="color:#92400e">• ยังไม่ได้ระบุวันที่เริ่ม Inactive (กรอกได้ในช่องด้านบนถ้ายังเป็น InActive)</div>';
+  }
+  if(prev&&prev.st==='Resigned'&&!prev.resignDate&&st==='Resigned')h+='<div style="color:#92400e">• ยังไม่ได้ระบุวันที่ลาออก</div>';
+  const box=q('s-ia-hist');
+  box.style.display=h?'block':'none';
+  box.innerHTML=h?'<div style="font-weight:700;margin-bottom:3px">ประวัติ Inactive'+(total?' — รวม '+total+' วัน':'')+'</div>'+h:'';
+}
+['s-st','s-rd','s-iaf','s-back'].forEach(id=>q(id).addEventListener('change',syncSt));
 
 /* ══════════════════ STAFF ADD/EDIT FORM ══════════════════ */
 function openAdd(){
@@ -1561,6 +1609,7 @@ function openAdd(){
   q('s-lv-business')&&(q('s-lv-business').value='3');
   q('s-lv-custom-rows')&&(q('s-lv-custom-rows').innerHTML='');
   q('s-leave-section')&&(q('s-leave-section').style.display='none');
+  ['s-rd','s-iaf','s-back'].forEach(id=>q(id).value='');syncSt();
   popDeptDl();popBrDl();syncS();openM('sm');
 }
 function openEdit(id){
@@ -1596,7 +1645,8 @@ try{
   q('s-lv-carryover')&&(q('s-lv-carryover').value=lv.carryover!==undefined?lv.carryover:0);
   q('s-lv-custom-rows')&&(q('s-lv-custom-rows').innerHTML='');
   (lv.custom||[]).forEach(c=>addCustomLeaveRow(c));
-  q('s-leave-section')&&(q('s-leave-section').style.display=(s.ct==='permanent'||s.ct==='permanent_wht')?'block':'none');
+  q('s-leave-section')&&(q('s-leave-section').style.display=ctHasLeave(s.ct)?'block':'none');
+  q('s-rd').value=s.resignDate||'';q('s-iaf').value=s.inactiveFrom||'';q('s-back').value='';syncSt();
   popDeptDl();popBrDl();syncS();openM('sm');
 }catch(err){console.error('openEdit error:',err);alert('Edit error: '+err.message);}
 }
@@ -1749,9 +1799,16 @@ function saveStaff(){
   const et=qv('s-emptype'),brTxt=qv('s-br-txt').trim(),mb=B.find(x=>x.name===brTxt);
   const newCt=qv('s-ct');
   const prevStaff=_eSid?S.find(x=>x.id===_eSid):null;
+  // Status dates
+  const newSt=qv('s-st'),wasIA=!!(prevStaff&&prevStaff.st==='InActive');
+  if(newSt==='Resigned'&&!qv('s-rd')){alert('กรุณาระบุวันที่ลาออก');return;}
+  if(newSt==='InActive'&&!qv('s-iaf')){alert('กรุณาระบุวันที่เริ่ม Inactive');return;}
+  if(wasIA&&newSt==='Active'&&!qv('s-back')){alert('กรุณาระบุวันที่กลับมาทำงาน');return;}
+  const iaEnd=wasIA&&newSt!=='InActive'?(newSt==='Resigned'?qv('s-rd'):qv('s-back')):'';
+  if(iaEnd&&prevStaff.inactiveFrom&&iaEnd<prevStaff.inactiveFrom){alert('วันที่สิ้นสุด Inactive ต้องไม่ก่อนวันที่เริ่ม Inactive ('+prevStaff.inactiveFrom+')');return;}
   const wasNotPerm=prevStaff&&prevStaff.ct!=='permanent';
   const isNowPerm=newCt==='permanent';
-  const hasLeave=newCt==='permanent'||newCt==='permanent_wht';
+  const hasLeave=ctHasLeave(newCt);
   // Auto-record ssoStart when switching to permanent for first time
   let ssoStartM=parseInt(qv('s-ssoStartM'))||null;
   let ssoStartY=parseInt(qv('s-ssoStartY'))||null;
@@ -1768,6 +1825,11 @@ function saveStaff(){
     ssoStartM,ssoStartY,
     leaveAllowance:hasLeave?{annual:parseFloat(qv('s-lv-annual'))||6,sick:parseFloat(qv('s-lv-sick'))||30,business:parseFloat(qv('s-lv-business'))||3,lwop:parseFloat(qv('s-lv-lwop'))||15,carryover:parseFloat(qv('s-lv-carryover'))||0,custom:getCustomLeaveRows()}:null,
     incentive6m:q('s-has6m').checked?{enabled:true,label:qv('s-6mlabel').trim()||'6M Incentive',tiers:get6mTiers()}:{enabled:false}};
+  // ns is rebuilt from the form, so carry the status dates and Inactive history explicitly
+  ns.resignDate=newSt==='Resigned'?qv('s-rd'):'';
+  ns.inactiveFrom=newSt==='InActive'?qv('s-iaf'):'';
+  ns.statusLog=(prevStaff&&prevStaff.statusLog||[]).slice();
+  if(iaEnd&&prevStaff.inactiveFrom)ns.statusLog.push({type:'inactive',from:prevStaff.inactiveFrom,to:iaEnd,days:Math.round((new Date(iaEnd+'T00:00:00')-new Date(prevStaff.inactiveFrom+'T00:00:00'))/86400000),endedBy:newSt,at:new Date().toISOString()});
   if(_eSid){
     const i=S.findIndex(x=>x.id===_eSid);
     if(i>=0){
@@ -2194,7 +2256,7 @@ function rPay(){
     pubBadge.style.display='none';
     if(_pubBtn){_pubBtn.innerHTML='<i class="ti ti-send"></i>Publish to LINE';_pubBtn.style.background='#0e7490';}
   }
-  const act=S.filter(s=>s.st==='Active'&&s.emptype!=='parttime');
+  const act=payStaff(key);
   if(!act.length){q('pay-cards').innerHTML='<div class="no-data">No full-time / full-part-time staff</div>';return}
   q('pay-cards').innerHTML=act.map(s=>{const e=P[key][s.id]||{sid:s.id,rev:0,mkt:0,otHrs:0,bonus:0,dLa:0,dOth:0,hours:0,days:0,periodic:{},diligence:{}};return buildCard(s,e,key,locked)}).join('');
   updTopbar(act,key);updJump(act,key);
@@ -2414,7 +2476,7 @@ function buildCard(s,e,key,locked){
     else{advBanner='<div style="background:#fef3c7;border-radius:8px;padding:8px 12px;margin-bottom:12px;font-size:12px;color:#92400e;display:flex;align-items:center;gap:8px;border:1px solid #fcd34d"><i class="ti ti-credit-card"></i>Advance pending: <b>'+fmt(c.adv)+' ฿</b></div>';}
   }
   const done=isDone(s,e);
-  const tx=s.ct==='permanent'?'<span class="badge bperm">ภงด.1</span>':'<span class="badge bcont">WHT</span>';
+  const tx=s.ct==='permanent'?'<span class="badge bperm">ภงด.1</span>':s.ct==='no_tax'?'<span class="badge" style="background:#f3e8ff;color:#6b21a8">ไม่หักภาษี</span>':'<span class="badge bcont">WHT</span>';
   let inc='<div class="income-grid">';
   if(isFPT){
     const isD=s.fptmethod==='daily';
@@ -2451,6 +2513,7 @@ function buildAcct(s,c){
   if(c.bon>0)h+='<div class="ar"><span class="lbl">Bonus</span><span class="amt">'+fmt(c.bon)+' ฿</span></div>';
   h+='<div class="ar sub"><span class="lbl">Gross Income</span><span class="amt">'+fmt(c.gross)+' ฿</span></div><div class="ar sh">Deductions</div>';
   if(s.ct==='permanent'){h+='<div class="ar ded"><span class="lbl">SSO (5% × '+fmt(c.effBase||c.bG)+' ฿)</span><span class="amt">−'+fmt(c.sso)+' ฿</span></div>';if(c.mT>0)h+='<div class="ar ded"><span class="lbl">Income Tax ภงด.1</span><span class="amt">−'+fmt(c.mT)+' ฿</span></div>';}
+  else if(c.noTax)h+='<div class="ar ded"><span class="lbl">ไม่หักภาษี / WHT</span><span class="amt">0 ฿</span></div>';
   else h+='<div class="ar ded"><span class="lbl">WHT '+(C.wht||3)+'%</span><span class="amt">−'+fmt(c.whtD)+' ฿</span></div>';
   if(c.adv>0){
     h+='<div class="ar ded"><span class="lbl">Advance'+(c.advIsInst?' (installment)':'')+'</span><span class="amt">−'+fmt(c.adv)+' ฿</span></div>';
@@ -2486,6 +2549,8 @@ function buildPayRows(s,c){
   if(s.ct==='permanent'||s.ct==='permanent_wht'){
     if(c.sso>0)rows.push({label:'SSO (5% × '+fmt(c.effBase||c.bG)+'฿)',amt:-c.sso,type:'ded'});
     if(c.mT>0)rows.push({label:'Income Tax ภงด.1',amt:-c.mT,type:'ded'});
+  } else if(c.noTax){
+    rows.push({label:'ไม่หักภาษี / WHT',amt:0,type:'ded'});
   } else {
     if(c.whtD>0)rows.push({label:'WHT 3%',amt:-c.whtD,type:'ded'});
   }
@@ -2541,6 +2606,8 @@ function copyPaySummary(sid){
   if(s.ct==='permanent'){
     rows.push({label:'SSO (5% × '+fmt(c.effBase||c.bG)+'฿)',amt:'−'+fmt(c.sso),type:'ded'});
     if(c.mT>0)rows.push({label:'Income Tax ภงด.1',amt:'−'+fmt(c.mT),type:'ded'});
+  } else if(c.noTax){
+    rows.push({label:'ไม่หักภาษี / WHT',amt:'0',type:'ded'});
   } else {
     rows.push({label:'WHT '+(C.wht||3)+'%',amt:'−'+fmt(c.whtD),type:'ded'});
   }
@@ -2820,10 +2887,10 @@ function apply6mPayout(sid,key){
   const ae=q('acct-'+sid);if(ae)ae.innerHTML=buildAcct(s,c);
   const block=q('6m-block-'+sid);
   if(block)block.innerHTML='<div style="display:flex;align-items:center;gap:8px;color:#16a34a;font-size:13px;font-weight:700"><i class="ti ti-circle-check"></i>'+s.incentive6m.label+' '+fmt(amt)+' ฿ applied to Bonus!</div>';
-  const act=S.filter(s=>s.st==='Active'&&s.emptype!=='parttime');updJump(act,key);updTopbar(act,key);
+  const act=payStaff(key);updJump(act,key);updTopbar(act,key);
 }
 /* ══════════════════ PAYROLL CARD DATA SYNC / SAVE ALL ══════════════════ */
-function togDil(sid,iid,key,cb){if(!P[key])P[key]={};if(!P[key][sid])P[key][sid]={sid,diligence:{}};if(!P[key][sid].diligence)P[key][sid].diligence={};P[key][sid].diligence[iid]=cb.checked;const row=q('dr-'+sid+'-'+iid);if(row)row.className='toggle-row'+(cb.checked?' on':'');const s=S.find(x=>x.id===sid);if(!s)return;const e=P[key][sid];const c=calcM(s,e,key);e.net=c.net;svP();const el=q('snet-'+sid);if(el)el.textContent=fmt(c.net)+' ฿';const ae=q('acct-'+sid);if(ae)ae.innerHTML=buildAcct(s,c);const act=S.filter(s=>s.st==='Active'&&s.emptype!=='parttime');updJump(act,key);updTopbar(act,key);}
+function togDil(sid,iid,key,cb){if(!P[key])P[key]={};if(!P[key][sid])P[key][sid]={sid,diligence:{}};if(!P[key][sid].diligence)P[key][sid].diligence={};P[key][sid].diligence[iid]=cb.checked;const row=q('dr-'+sid+'-'+iid);if(row)row.className='toggle-row'+(cb.checked?' on':'');const s=S.find(x=>x.id===sid);if(!s)return;const e=P[key][sid];const c=calcM(s,e,key);e.net=c.net;svP();const el=q('snet-'+sid);if(el)el.textContent=fmt(c.net)+' ฿';const ae=q('acct-'+sid);if(ae)ae.innerHTML=buildAcct(s,c);const act=payStaff(key);updJump(act,key);updTopbar(act,key);}
 function gatherE(sid){const gval=id=>{const el=q(id+'-'+sid);return el?parseFloat(el.value)||0:0};const s=S.find(x=>x.id===sid);const periodic={};(s?s.items||[]:[]).filter(i=>i.type==='periodic'||i.type==='comm_flat_custom').forEach(i=>{const el=q('pi-'+sid+'-'+i.id);if(el)periodic[i.id]=parseFloat(el.value)||0});const ek=Object.keys(P).find(k=>P[k]&&P[k][sid]);const diligence=(ek&&P[ek][sid])?P[ek][sid].diligence||{}:{};// Read period working days override per dept (stored in P[key].deptOverrides)
   const key2=Object.keys(P).find(k=>P[k]&&P[k][sid]);
   const existE=key2&&P[key2]?P[key2][sid]:{};
@@ -2832,7 +2899,7 @@ function gatherE(sid){const gval=id=>{const el=q(id+'-'+sid);return el?parseFloa
     dOth:gval('pr-doth'),periodic,diligence,
     periodDays:existE.periodDays||0};
 }
-function uc(sid,key){const s=S.find(x=>x.id===sid);if(!s)return;const e=gatherE(sid);if(!P[key])P[key]={};if(P[key][sid]&&P[key][sid].diligence)e.diligence=P[key][sid].diligence;if(P[key][sid]&&P[key][sid].snap)e.snap=P[key][sid].snap;const c=calcM(s,e,key);e.net=c.net;P[key][sid]=e;svP();const el=q('snet-'+sid);if(el)el.textContent=fmt(c.net)+' ฿';const ae=q('acct-'+sid);if(ae)ae.innerHTML=buildAcct(s,c);const done=isDone(s,e);const sp=q('spc-'+sid);if(sp)sp.classList.toggle('done',done);const act=S.filter(s=>s.st==='Active'&&s.emptype!=='parttime');updJump(act,key);updTopbar(act,key);}
+function uc(sid,key){const s=S.find(x=>x.id===sid);if(!s)return;const e=gatherE(sid);if(!P[key])P[key]={};if(P[key][sid]&&P[key][sid].diligence)e.diligence=P[key][sid].diligence;if(P[key][sid]&&P[key][sid].snap)e.snap=P[key][sid].snap;const c=calcM(s,e,key);e.net=c.net;P[key][sid]=e;svP();const el=q('snet-'+sid);if(el)el.textContent=fmt(c.net)+' ฿';const ae=q('acct-'+sid);if(ae)ae.innerHTML=buildAcct(s,c);const done=isDone(s,e);const sp=q('spc-'+sid);if(sp)sp.classList.toggle('done',done);const act=payStaff(key);updJump(act,key);updTopbar(act,key);}
 function updTopbar(act,key){const dc=act.filter(s=>isDone(s,P[key]&&P[key][s.id]||{})).length;const tn=act.reduce((a,s)=>{const e=P[key]&&P[key][s.id]||{};return a+calcM(s,e,key).net},0);const pct=act.length?Math.round(dc/act.length*100):0;q('pay-topbar').innerHTML='<div class="g4" style="margin-bottom:10px"><div class="sc"><div class="sl">Filled in</div><div class="sv" style="color:var(--ok)">'+dc+' / '+act.length+'</div></div><div class="sc"><div class="sl">Total Net Pay</div><div class="sv" style="color:var(--nv)">'+fmt(tn)+' ฿</div></div><div class="sc"><div class="sl">Total SSO</div><div class="sv">'+fmt(act.filter(s=>s.ct==='permanent').reduce((a,s)=>{const e=P[key]&&P[key][s.id]||{};return a+calcM(s,e,key).sso},0))+' ฿</div></div><div class="sc"><div class="sl">Tax ภงด.1</div><div class="sv">'+fmt(act.filter(s=>s.ct==='permanent').reduce((a,s)=>{const e=P[key]&&P[key][s.id]||{};return a+calcM(s,e,key).mT},0))+' ฿</div></div></div><div class="progress-bar"><div class="progress-fill" style="width:'+pct+'%"></div></div>';}
 function updJump(act,key){q('jump-list').innerHTML=act.map(s=>{const e=P[key]&&P[key][s.id]||{},d=isDone(s,e);return'<div class="ji'+(d?' done':'')+'" onclick="document.getElementById(\'spc-'+s.id+'\').scrollIntoView({behavior:\'smooth\',block:\'start\'})"><div class="jdot"></div><span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">'+s.nn+'</span></div>';}).join('');}
 
@@ -2852,7 +2919,7 @@ function saveAll(){
   const m=parseInt(qv('pm')),y=parseInt(qv('py')),key=mkKey(m,y);
   if(isPayrollLocked(m,y)){alert('🔒 This period is locked and cannot be edited.');return;}
   if(!P[key])P[key]={};
-  S.filter(s=>s.st==='Active'&&s.emptype!=='parttime').forEach(s=>{
+  payStaff(key).forEach(s=>{
     const e=gatherE(s.id);
     if(P[key][s.id]&&P[key][s.id].diligence)e.diligence=P[key][s.id].diligence;
     // ── SNAPSHOT: lock salary at save time so history never changes ──
@@ -2900,7 +2967,7 @@ function doExport(){
     return v<0?'('+str+')':str;
   };
   // Collect all unique item names across all staff for dynamic columns
-  const allStaff=S.filter(s=>s.st==='Active'&&s.emptype!=='parttime');
+  const allStaff=payStaff(key);
   const itemNamesSet=new Set();
   allStaff.forEach(s=>{
     const snap=P[key]&&P[key][s.id]&&P[key][s.id].snap;
@@ -3074,7 +3141,7 @@ q('tab-docreq').addEventListener('click',function(){this.classList.add('active')
 ['dc-s','dc-d','dc-rcg','dc-liv','dc-sal','dc-br'].forEach(id=>q(id).addEventListener('change',rCert));
 q('btn-print-ps').addEventListener('click',()=>doPrint('ps-print'));q('btn-print-cert').addEventListener('click',()=>doPrint('cert-print'));
 /* ══════════════════ DOCUMENTS (Pay Slip, Certificates, Print) ══════════════════ */
-function rPS(){const sid=qv('ds-s'),m=parseInt(qv('ds-m')),y=parseInt(qv('ds-y')),key=mkKey(m,y);const area=q('ps-area');if(!sid){area.innerHTML='<div class="no-data">Select a staff member</div>';return}const s=S.find(x=>x.id===sid);if(!s){area.innerHTML='';return}const e=P[key]&&P[key][sid]||{};const c=calcM(s,e,key);const ds2=s.ct==='permanent'?'<div class="dr"><span>SSO (5% × '+fmt(c.bG)+' ฿)</span><span>−'+fmt(c.sso)+' ฿</span></div>'+(c.mT>0?'<div class="dr"><span>Tax ภงด.1</span><span>−'+fmt(c.mT)+' ฿</span></div>':''):'<div class="dr"><span>WHT '+(C.wht||3)+'%</span><span>−'+fmt(c.whtD)+' ฿</span></div>';const br2=s.emptype==='fullparttime'?'<div class="dr"><span>Hours/Days worked</span><span>'+fmt(c.bG)+' ฿</span></div>':'<div class="dr"><span>Base Salary</span><span>'+fmt(c.bG)+' ฿</span></div>';const logoHtml=buildLogoHeader();area.innerHTML='<div class="dprev" id="ps-print">'+logoHtml+'<div class="dhr"><div class="dco">'+C.cth+'</div><div style="font-size:12px;color:#6b7280;margin-top:2px">Pay Slip — '+MTH[m-1]+' '+y+'</div></div><table style="width:100%;font-size:12px;margin-bottom:12px;border-collapse:collapse"><tr><td style="padding:2px 0"><b>ID:</b> '+s.id+'</td><td><b>Name:</b> '+s.fn+' '+s.ln+'</td></tr><tr><td><b>Position:</b> '+s.pos+'</td><td><b>Branch:</b> '+brN(s.br)+'</td></tr><tr><td><b>Tenure:</b> '+tenure(s.sd)+'</td><td><b>Contract:</b> '+(s.ct==='permanent'?'Permanent (ภงด.1)':s.ct)+'</td></tr></table><div class="ds"><div class="dst">Income</div>'+br2+c.rows.map(r=>'<div class="dr"><span>'+r.name+(r.isWHT?' (WHT)':'')+'</span><span>'+fmt(r.net)+' ฿</span></div>').join('')+(c.otA>0?'<div class="dr"><span>OT ('+c.otH+'hrs)</span><span>'+fmt(c.otA)+' ฿</span></div>':'')+(c.bon>0?'<div class="dr"><span>Bonus</span><span>'+fmt(c.bon)+' ฿</span></div>':'')+'<div class="dr tot"><span>Total Income</span><span>'+fmt(c.gross)+' ฿</span></div></div><div class="ds"><div class="dst">Deductions</div>'+ds2+(c.dL>0?'<div class="dr"><span>Leave</span><span>−'+fmt(c.dL)+' ฿</span></div>':'')+(c.adv>0?'<div class="dr"><span>Advance</span><span>−'+fmt(c.adv)+' ฿</span></div>':'')+(c.dO>0?'<div class="dr"><span>Other</span><span>−'+fmt(c.dO)+' ฿</span></div>':'')+'<div class="dr tot"><span>Total Deductions</span><span>−'+fmt(c.sso+c.mT+c.whtD+c.dL+c.adv+c.dO)+' ฿</span></div></div><div style="background:var(--nv);color:#fff;border-radius:8px;padding:12px 16px;display:flex;justify-content:space-between;align-items:center;margin-top:8px"><b style="font-size:14px">NET PAY</b><b style="font-size:22px;color:#fde68a">'+fmt(c.net)+' ฿</b></div>'+(s.ct==='permanent'?'<div style="font-size:11px;color:#9ca3af;text-align:right;margin-top:4px">Est. annual tax: '+fmt(c.aT)+' ฿</div>':'')+''+buildSignatureBlock(new Date().toLocaleDateString('en-GB',{year:'numeric',month:'long',day:'numeric'}))+'</div>';}
+function rPS(){const sid=qv('ds-s'),m=parseInt(qv('ds-m')),y=parseInt(qv('ds-y')),key=mkKey(m,y);const area=q('ps-area');if(!sid){area.innerHTML='<div class="no-data">Select a staff member</div>';return}const s=S.find(x=>x.id===sid);if(!s){area.innerHTML='';return}const e=P[key]&&P[key][sid]||{};const c=calcM(s,e,key);const ds2=s.ct==='permanent'?'<div class="dr"><span>SSO (5% × '+fmt(c.bG)+' ฿)</span><span>−'+fmt(c.sso)+' ฿</span></div>'+(c.mT>0?'<div class="dr"><span>Tax ภงด.1</span><span>−'+fmt(c.mT)+' ฿</span></div>':''):c.noTax?'<div class="dr"><span>ไม่หักภาษี / WHT</span><span>0 ฿</span></div>':'<div class="dr"><span>WHT '+(C.wht||3)+'%</span><span>−'+fmt(c.whtD)+' ฿</span></div>';const br2=s.emptype==='fullparttime'?'<div class="dr"><span>Hours/Days worked</span><span>'+fmt(c.bG)+' ฿</span></div>':'<div class="dr"><span>Base Salary</span><span>'+fmt(c.bG)+' ฿</span></div>';const logoHtml=buildLogoHeader();area.innerHTML='<div class="dprev" id="ps-print">'+logoHtml+'<div class="dhr"><div class="dco">'+C.cth+'</div><div style="font-size:12px;color:#6b7280;margin-top:2px">Pay Slip — '+MTH[m-1]+' '+y+'</div></div><table style="width:100%;font-size:12px;margin-bottom:12px;border-collapse:collapse"><tr><td style="padding:2px 0"><b>ID:</b> '+s.id+'</td><td><b>Name:</b> '+s.fn+' '+s.ln+'</td></tr><tr><td><b>Position:</b> '+s.pos+'</td><td><b>Branch:</b> '+brN(s.br)+'</td></tr><tr><td><b>Tenure:</b> '+tenure(s.sd)+'</td><td><b>Contract:</b> '+(s.ct==='permanent'?'Permanent (ภงด.1)':s.ct)+'</td></tr></table><div class="ds"><div class="dst">Income</div>'+br2+c.rows.map(r=>'<div class="dr"><span>'+r.name+(r.isWHT?' (WHT)':'')+'</span><span>'+fmt(r.net)+' ฿</span></div>').join('')+(c.otA>0?'<div class="dr"><span>OT ('+c.otH+'hrs)</span><span>'+fmt(c.otA)+' ฿</span></div>':'')+(c.bon>0?'<div class="dr"><span>Bonus</span><span>'+fmt(c.bon)+' ฿</span></div>':'')+'<div class="dr tot"><span>Total Income</span><span>'+fmt(c.gross)+' ฿</span></div></div><div class="ds"><div class="dst">Deductions</div>'+ds2+(c.dL>0?'<div class="dr"><span>Leave</span><span>−'+fmt(c.dL)+' ฿</span></div>':'')+(c.adv>0?'<div class="dr"><span>Advance</span><span>−'+fmt(c.adv)+' ฿</span></div>':'')+(c.dO>0?'<div class="dr"><span>Other</span><span>−'+fmt(c.dO)+' ฿</span></div>':'')+'<div class="dr tot"><span>Total Deductions</span><span>−'+fmt(c.sso+c.mT+c.whtD+c.dL+c.adv+c.dO)+' ฿</span></div></div><div style="background:var(--nv);color:#fff;border-radius:8px;padding:12px 16px;display:flex;justify-content:space-between;align-items:center;margin-top:8px"><b style="font-size:14px">NET PAY</b><b style="font-size:22px;color:#fde68a">'+fmt(c.net)+' ฿</b></div>'+(s.ct==='permanent'?'<div style="font-size:11px;color:#9ca3af;text-align:right;margin-top:4px">Est. annual tax: '+fmt(c.aT)+' ฿</div>':'')+''+buildSignatureBlock(new Date().toLocaleDateString('en-GB',{year:'numeric',month:'long',day:'numeric'}))+'</div>';}
 function rCert(){const sid=qv('dc-s'),ds3=qv('dc-d'),rG=q('dc-rcg').checked,lV=q('dc-liv').checked,sal=q('dc-sal').checked,brId=qv('dc-br');q('cert-br-row').style.display=lV?'block':'none';const area=q('cert-area');if(!sid){area.innerHTML='<div class="no-data">Select a staff member</div>';return}const s=S.find(x=>x.id===sid);if(!s){area.innerHTML='';return}const bO=brO(brId),dd=thDate(ds3),sd2=thDate(s.sd);const cn=bO.certname||bO.name||'';const logoHtml=buildLogoHeader();
 // Text header: clinic info left, company info right
 let hdr='';
@@ -3716,7 +3783,7 @@ function initLeaveSelectors(){
     [ny-1,ny,ny+1].forEach(y=>{const o=document.createElement('option');o.value=y;o.textContent=y;if(y===ny)o.selected=true;ysel.appendChild(o);});
   }
   const ssel=q('lv-f-s');
-  if(ssel){ssel.innerHTML='<option value="">All Staff</option>'+S.filter(s=>(s.ct==='permanent'||s.ct==='permanent_wht'||(s.ct==='contract'&&s.emptype==='fulltime'))&&s.st==='Active').map(s=>'<option value="'+s.id+'">'+s.nn+' '+s.fn+'</option>').join('');}
+  if(ssel){ssel.innerHTML='<option value="">All Staff</option>'+S.filter(s=>(ctHasLeave(s.ct)||(s.ct==='contract'&&s.emptype==='fulltime'))&&s.st==='Active').map(s=>'<option value="'+s.id+'">'+s.nn+' '+s.fn+'</option>').join('');}
   [q('lv-f-s'),q('lv-f-type'),q('lv-f-y')].forEach(el=>{if(el)el.onchange=rLeavePage;});
   document.querySelectorAll('.lvsort').forEach(th=>{
     th.addEventListener('click',function(){
@@ -3762,7 +3829,7 @@ function rLeavePending(){
 }
 
 function rLeaveBalanceTable(y){
-  const permStaff=S.filter(s=>(s.ct==='permanent'||s.ct==='permanent_wht'||(s.ct==='contract'&&s.emptype==='fulltime'))&&(s.st==='Active'||s.st==='Resigned'));
+  const permStaff=S.filter(s=>(ctHasLeave(s.ct)||(s.ct==='contract'&&s.emptype==='fulltime'))&&(s.st==='Active'||s.st==='Resigned'));
   const customNames=[];
   permStaff.forEach(s=>{(getLeaveAllowance(s).custom||[]).forEach(c=>{if(!customNames.includes(c.name))customNames.push(c.name);});});
   let rows=permStaff.map(s=>{
@@ -3819,7 +3886,7 @@ function rLeaveDoneList(y){
   const sf=qv('lv-f-s'),tf=qv('lv-f-type');
   const done=LVR.filter(r=>{
     const s=S.find(x=>x.id===r.staffId);
-    return(r.status==='approved'||r.status==='rejected')&&r.year===y&&(!sf||r.staffId===sf)&&(!tf||r.type===tf)&&s&&(s.ct==='permanent'||s.ct==='permanent_wht'||(s.ct==='contract'&&s.emptype==='fulltime'));
+    return(r.status==='approved'||r.status==='rejected')&&r.year===y&&(!sf||r.staffId===sf)&&(!tf||r.type===tf)&&s&&(ctHasLeave(s.ct)||(s.ct==='contract'&&s.emptype==='fulltime'));
   }).sort((a,b)=>b.from.localeCompare(a.from));
   const list=q('lv-done-list');
   if(!done.length){list.innerHTML='<div class="card"><div class="no-data">No approved/rejected records for '+y+'</div></div>';return;}
@@ -3851,7 +3918,7 @@ function openAddLeave(){
   _eLvId=null;_lvCertData=null;
   q('lvm-title').textContent='Add Leave Record';
   q('btn-del-leave').style.display='none';
-  q('lv-s').innerHTML='<option value="">-- Select --</option>'+S.filter(s=>(s.ct==='permanent'||s.ct==='permanent_wht'||(s.ct==='contract'&&s.emptype==='fulltime'))&&s.st==='Active').map(s=>'<option value="'+s.id+'">'+s.nn+' '+s.fn+'</option>').join('');
+  q('lv-s').innerHTML='<option value="">-- Select --</option>'+S.filter(s=>(ctHasLeave(s.ct)||(s.ct==='contract'&&s.emptype==='fulltime'))&&s.st==='Active').map(s=>'<option value="'+s.id+'">'+s.nn+' '+s.fn+'</option>').join('');
   q('lv-type').value='annual';q('lv-from').value='';q('lv-to').value='';
   q('lv-days').value='';q('lv-half').value='full';q('lv-reason').value='';
   q('lv-status').value='approved';q('lv-custom-row').style.display='none';
