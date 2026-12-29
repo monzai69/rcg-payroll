@@ -1258,6 +1258,14 @@ function payStaff(key){
   const[y,m]=key.split('_').map(Number);const start=y+'-'+String(m).padStart(2,'0')+'-01';
   return S.filter(s=>s.emptype!=='parttime'&&(s.st==='Active'||(s.st==='Resigned'&&s.resignDate&&s.resignDate>=start)||(s.st==='InActive'&&s.inactiveFrom&&s.inactiveFrom>=start)));
 }
+// Left before this period: resign / inactive date earlier than the period's first day.
+// No date → unknown, so not excluded (old locked periods keep counting them).
+function leftBefore(s,key){
+  const[y,m]=key.split('_').map(Number);const start=y+'-'+String(m).padStart(2,'0')+'-01';
+  return(s.st==='Resigned'&&!!s.resignDate&&s.resignDate<start)||(s.st==='InActive'&&!!s.inactiveFrom&&s.inactiveFrom<start);
+}
+// Dashboard: skip a stray entry of someone who left before the period, unless it was ticked paid
+function dashCounts(s,key){return!leftBefore(s,key)||!!(P[key]&&P[key]._paid&&P[key]._paid[s.id]);}
 // Length of a date span (YYYY-MM-DD, end exclusive) as "75 วัน (2 เดือน 14 วัน)"
 function fmtSpan(from,to){
   const f=new Date(from+'T00:00:00'),t=new Date(to+'T00:00:00');
@@ -1341,7 +1349,7 @@ function allocSettingsNow(){return B.filter(b=>b.backoffice).map(b=>({id:b.id,na
 function periodStaff(key){
   const ids=new Set(Object.keys(P[key]||{}).filter(k=>k[0]!=='_'));
   if(!isPeriodPast(key))payStaff(key).forEach(s=>ids.add(s.id));
-  return S.filter(s=>s.emptype!=='parttime'&&ids.has(s.id));
+  return S.filter(s=>s.emptype!=='parttime'&&ids.has(s.id)&&dashCounts(s,key));
 }
 // Branch of a staff member in a period: frozen map for locked periods, else current profile
 function periodBranchOf(key){const rec=window.ALH&&window.ALH[key];const sb=rec&&rec.staffBranch||{};return s=>sb[s.id]!==undefined?sb[s.id]:s.br;}
@@ -1371,7 +1379,7 @@ function togAllocCmp(cb){window._allocCmp=cb.checked;rDash();}
 function rDash(){
   const act=S.filter(x=>x.st==='Active'),m=parseInt(qv('dash-pm'))||new Date().getMonth()+1,y=parseInt(qv('dash-py'))||new Date().getFullYear(),key=mkKey(m,y);
   q('dash-p').textContent='Period: '+MTH[m-1]+' '+y;
-  const entries=Object.values(P[key]||{});const total=entries.reduce((a,e)=>{const s=S.find(x=>x.id===e.sid);return s?a+calcM(s,e,key).net:a},0);
+  const entries=Object.values(P[key]||{});const total=entries.reduce((a,e)=>{const s=e&&S.find(x=>x.id===e.sid);return s&&dashCounts(s,key)?a+calcM(s,e,key).net:a},0);
   q('dash-s').innerHTML='<div class="sc"><div class="sl">Active Staff</div><div class="sv">'+act.length+'</div></div><div class="sc"><div class="sl">Full-time</div><div class="sv" style="color:var(--ok)">'+act.filter(s=>s.emptype==='fulltime').length+'</div></div><div class="sc"><div class="sl">Total Net Pay</div><div class="sv" style="color:var(--nv)">'+fmt(total)+' ฿</div></div><div class="sc"><div class="sl">Pending Advance</div><div class="sv" style="color:#92400e">'+A.filter(a=>a.status==='pending').length+'</div></div>';
   const dSel=q('dash-rev-dept');if(dSel){const cur=dSel.value;dSel.innerHTML='<option value="">All Depts</option>';(C.depts||[]).forEach(d=>{const nm=typeof d==='object'?d.name:d;const o=document.createElement('option');o.value=nm;o.textContent=nm;dSel.appendChild(o)});if(cur)dSel.value=cur;}
   const all=act.filter(s=>s.emptype!=='parttime').map(s=>{const e=P[key]&&P[key][s.id]||{};const c=calcM(s,e,key);return{s,net:c.net,rev:parseFloat(e.rev)||0,kT:c.kT};});
@@ -2412,16 +2420,21 @@ function parseClinicReport(wb){
   // ── Match by full name / nickname to staff ──
   const results=[];
   const allNames=new Set([...Object.keys(kamueMap),...Object.keys(revenueMap)]);
+  // Staff who resigned / went inactive before the selected period are not imported (no new entry)
+  const csvKey=mkKey(parseInt(qv('pm')),parseInt(qv('py')));
+  const csvOk=s=>s.st==='Active'||((s.st==='Resigned'&&!!s.resignDate||s.st==='InActive'&&!!s.inactiveFrom)&&!leftBefore(s,csvKey));
   allNames.forEach(fullName=>{
-    const matched=S.find(s=>{
+    const nameMatch=s=>{
       const staffFull=(s.fn+s.ln).replace(/\s/g,'');
       const csvFull=fullName.replace(/\s/g,'');
       return staffFull===csvFull||csvFull.includes(staffFull)||staffFull.includes(csvFull)||
         (s.nn&&fullName.includes(s.nn)&&s.nn.length>1);
-    });
+    };
+    const matched=S.filter(csvOk).find(nameMatch);
+    const left=matched?null:S.find(nameMatch)||null;
     const kamue=kamueMap[fullName]||0;
     const revenue=revenueMap[fullName]||0;
-    results.push({fullName,matched,kamue,revenue});
+    results.push({fullName,matched,left,kamue,revenue});
   });
 
   _csvData=results;
@@ -2434,7 +2447,8 @@ function renderCSVPreview(results){
   const btn=document.getElementById('btn-apply-csv');
   if(!results.length){prev.innerHTML='<div class="no-data">No data found in file. Make sure it\'s a DF Report export (with the สรุปรายคน summary block).</div>';btn.style.display='none';return;}
   const matched=results.filter(r=>r.matched);
-  const unmatched=results.filter(r=>!r.matched);
+  const unmatched=results.filter(r=>!r.matched&&!r.left);
+  const left=results.filter(r=>!r.matched&&r.left);
   let html='';
   if(matched.length){
     html+='<div style="font-size:11px;font-weight:700;color:#16a34a;text-transform:uppercase;letter-spacing:.5px;margin-bottom:8px">✅ Matched Staff ('+matched.length+')</div>';
@@ -2449,6 +2463,12 @@ function renderCSVPreview(results){
       '</tr>';
     });
     html+='</table>';
+  }
+  if(left.length){
+    html+='<div style="font-size:11px;font-weight:700;color:#92400e;letter-spacing:.5px;margin-bottom:6px">🚪 ลาออก / InActive แล้ว ('+left.length+') — ไม่นำเข้า</div>';
+    html+='<div style="background:#fffbeb;border-radius:8px;padding:10px 12px;font-size:12px;color:#92400e;margin-bottom:10px">'+
+      left.map(r=>{const s=r.left;const d=s.st==='Resigned'?s.resignDate:s.inactiveFrom;return'<div>'+r.fullName+' → '+s.nn+' '+s.fn+' ('+(s.st==='Resigned'?'ลาออก':'InActive')+(d?' '+fmtThDate(d):' ไม่ระบุวันที่')+') — Revenue: '+fmt(r.revenue)+' ฿, ค่ามือ: '+fmt(r.kamue)+' ฿</div>';}).join('')+
+    '</div>';
   }
   if(unmatched.length){
     html+='<div style="font-size:11px;font-weight:700;color:#e24b4a;text-transform:uppercase;letter-spacing:.5px;margin-bottom:6px">⚠️ Not matched ('+unmatched.length+') — will be skipped</div>';

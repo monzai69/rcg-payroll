@@ -61,6 +61,7 @@ Database: Firebase Firestore (collection `config`)
 - สาขาที่ติ๊ก `backoffice` ใน `config/branches` (พร้อม `allocMode: 'equal'|'custom'`, `allocPct{brId: %}`) จะถูกแบ่งยอด net ให้สาขาปฏิบัติการ (สาขาที่มีพนักงานในงวดนั้น) ด้วย `calcBranchAlloc()` ใต้ banner DASHBOARD
 - `config/alloc_hist` (**web app เขียนฝั่งเดียว** ผ่าน `freezeAllocDue()` เท่านั้น): `{ "2026_10": { frozenAt, staffBranch{sid: brId}, alloc: { frozenAt, settings[], opIds[] } | null } }` แช่ไว้เมื่องวดเลยวันที่ 2 ของเดือนถัดไป และ**ไม่เขียนทับของเดิม** งวดที่ยังเปิดใช้การตั้งค่าปัจจุบัน
 - Payroll Summary บน Dashboard: งวดที่ล็อกนับทุกคนที่มี entry (ลาออกแล้วก็นับ) ใช้สาขาจาก `staffBranch` · งวดที่เปิดนับ Active + คนที่มี entry · ไม่รวม part-time/หมอ
+- Dashboard (`dashCounts`) และ Import CSV ไม่นับ/ไม่นำเข้าคนที่ลาออกหรือ InActive **ก่อนวันที่ 1 ของงวด** (`leftBefore`) แม้มี entry ค้าง ยกเว้น entry ที่ติ๊กจ่ายแล้ว · ไม่มีวันที่ = ไม่ตัด
 
 ## บทเรียน (กันบั๊กซ้ำ)
 
